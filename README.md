@@ -62,4 +62,4 @@ The Dockerfile and Render blueprint remain available for single-instance operati
 - Hosted browse pages show public report descriptions. Staff and owners receive access only to the private information allowed by their case role.
 - The hosted demo uses a synthetic Northbridge campus. Campus identity verification, password reset email delivery, and push notifications remain pending. The shipped notification channel is in-app.
 
-The verification suite contains 24 backend scenarios and one Playwright journey. See [AUDIT.md](AUDIT.md) for the requirements mapping and [GitHub Actions](https://github.com/balamanikantatirunagaram-lgtm/lostiee/actions) for CI runs.
+See [REQUIREMENTS.md](REQUIREMENTS.md) for requirement-by-requirement implementation and test links, [AUDIT.md](AUDIT.md) for engineering evidence, and [GitHub Actions](https://github.com/balamanikantatirunagaram-lgtm/lostiee/actions) for CI runs.

@@ -108,8 +108,8 @@ export default function AdminDashboardPage() {
           </div>
 
           <Card className="p-6 space-y-4">
-            <h2 className="text-base font-semibold text-slate-900">Security &amp; Investigation Audit Trail</h2>
-            <div className="overflow-x-auto">
+            <h2 id="audit-trail-heading" className="text-base font-semibold text-slate-900">Security &amp; Investigation Audit Trail</h2>
+            <div role="region" aria-labelledby="audit-trail-heading" tabIndex={0} className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">

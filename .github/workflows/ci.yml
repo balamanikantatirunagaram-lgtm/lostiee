@@ -20,7 +20,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv python install 3.11
       - run: npm ci
-      - run: npm test
+      - run: npm audit --audit-level=low
+      - run: uvx pip-audit==2.10.1 --disable-pip --no-deps -r requirements.txt
+      - run: uvx ruff==0.17.6 check --select E9,F backend/app backend/tests
+      - name: Backend tests and coverage
+        working-directory: backend
+        run: |
+          uv run --locked --with coverage==7.18.0 coverage run --source=app -m pytest -q
+          uv run --locked --with coverage==7.18.0 coverage report --fail-under=90
       - run: npm run typecheck
       - run: npm run build
       - run: npx playwright install --with-deps chromium

@@ -148,3 +148,38 @@ test("mobile reporting and independent dual handover", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
   await audit(page);
 });
+
+test("each page template passes mobile accessibility checks", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.abort());
+  await page.route("https://*.tile.openstreetmap.org/**", (route) => route.abort());
+
+  const scanRoutes = async (paths: string[]) => {
+    for (const path of paths) {
+      await test.step(path, async () => {
+        const response = await page.goto(path);
+        expect(response?.ok()).toBe(true);
+        await expect.soft(page.locator("main h1"), path).toHaveCount(1);
+        if (path === "/admin") await expect(page.getByRole("region", { name: "Security & Investigation Audit Trail" })).toBeVisible();
+        if (path === "/admin/users") await expect(page.getByRole("combobox").first()).toBeVisible();
+        const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+        expect.soft(scan.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), path).toEqual([]);
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
+      });
+    }
+  };
+
+  await scanRoutes(["/", "/demo", "/demo/library-wallet", "/login", "/lost-items", "/found-items"]);
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().focus();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toBeFocused();
+  await signIn(page, "alex.chen@northbridge.edu", "Detective123!", "/dashboard");
+  await scanRoutes([
+    "/dashboard", "/report-lost", "/report-found", "/investigations", "/matches/match-wallet-1",
+    "/verification/match-wallet-1", "/my-reports", "/notifications", "/recovery",
+  ]);
+
+  await signOut(page);
+  await signIn(page, "super.admin@northbridge.edu", "Super123!", "/admin");
+  await scanRoutes(["/admin", "/admin/users", "/settings"]);
+});

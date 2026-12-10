@@ -73,6 +73,7 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
 
 
 def rate_limit(key: str, max_requests: int = 20, window_seconds: int = 60) -> None:
+    """Record an accepted request or raise HTTP 429 with a retry interval."""
     global _LAST_SWEEP
     now = time.monotonic()
     with _RATE_LOCK:
@@ -86,6 +87,7 @@ def rate_limit(key: str, max_requests: int = 20, window_seconds: int = 60) -> No
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Rate limit exceeded. Please wait before retrying.",
+                headers={"Retry-After": str(window_seconds)},
             )
         _RATE_BUCKETS[key] = (now + window_seconds, [*bucket, now])
 

@@ -2,7 +2,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 from heapq import nlargest
-from typing import Any, Dict, List, Literal, Optional, TypedDict
+from typing import Any, Dict, List, Literal, NotRequired, Optional, TypedDict
 
 from app.core.config import get_settings
 from app.db.database import get_conn, new_uuid, now_iso, using_postgres
@@ -21,6 +21,7 @@ class InvestigationState(TypedDict):
     report_id: str
     report_data: Dict[str, Any]
     detected_attributes: Dict[str, Any]
+    matching_config: NotRequired[Dict[str, float]]
     candidate_matches: List[Dict[str, Any]]
     top_match: Optional[Dict[str, Any]]
     context_summary: str
@@ -218,6 +219,7 @@ def intelligent_matching_node(state: InvestigationState) -> InvestigationState:
     return {
         **state,
         "candidate_matches": top_candidates,
+        "matching_config": cfg,
         "top_match": top_match,
         "agent_trace": [*state["agent_trace"], {"agent": "IntelligentMatchingAgent", **out}],
     }
@@ -228,7 +230,7 @@ def intelligent_matching_node(state: InvestigationState) -> InvestigationState:
 # ---------------------------------------------------------------------------
 def context_investigation_node(state: InvestigationState) -> InvestigationState:
     t0 = time.perf_counter()
-    cfg = get_matching_config()
+    cfg = state.get("matching_config") or get_matching_config()
     top = state.get("top_match")
     ts = now_iso()
 
@@ -460,22 +462,13 @@ def notification_node(state: InvestigationState) -> InvestigationState:
             ).fetchall()
             for adm in admins:
                 dedupe_key = f"suspicious:{state['report_id']}:{adm['id']}"
-                exists = conn.execute(
-                    "SELECT id FROM notifications WHERE dedupe_key = ?", (dedupe_key,)
-                ).fetchone()
-                if not exists:
-                    conn.execute(
-                        "INSERT INTO notifications VALUES (?, ?, NULL, ?, ?, 'admin_alert', 'in_app', ?, 0, ?, ?)",
-                        (
-                            new_uuid(),
-                            adm["id"],
-                            f"Suspicious Report Flagged: {state['report_data']['item_name']}",
-                            "; ".join(state["suspicious_flags"]),
-                            dedupe_key,
-                            ts,
-                            ts,
-                        ),
-                    )
+                inserted = conn.execute(
+                    """INSERT INTO notifications VALUES (?, ?, NULL, ?, ?, 'admin_alert', 'in_app', ?, 0, ?, ?)
+                       ON CONFLICT(dedupe_key) DO NOTHING""",
+                    (new_uuid(), adm["id"], f"Suspicious Report Flagged: {state['report_data']['item_name']}",
+                     "; ".join(state["suspicious_flags"]), dedupe_key, ts, ts),
+                )
+                if inserted.rowcount:
                     sent.append(dedupe_key)
 
     dur = int((time.perf_counter() - t0) * 1000)
@@ -501,7 +494,7 @@ def recovery_coordination_node(state: InvestigationState) -> InvestigationState:
     top = state.get("top_match")
     if top and top.get("match_id"):
         rec = (
-            f"Awaiting owner verification. Once verified and approved by Campus Administrator, "
+            "Awaiting owner verification. Once verified and approved by Campus Administrator, "
             "coordinate physical handover with a dual-confirmation code."
         )
     else:
@@ -574,6 +567,7 @@ def run_detective_investigation(trigger_type: Literal["lost", "found"], report_d
         "agent_trace": [],
     }
     final_state = DETECTIVE_GRAPH.invoke(initial_state)
+    final_state.pop("matching_config", None)
 
     with get_conn() as conn:
         conn.execute(

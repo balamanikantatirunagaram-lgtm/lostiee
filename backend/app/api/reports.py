@@ -19,7 +19,7 @@ from app.models.schemas import (
     FoundReportCreate,
     LostReportCreate,
 )
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 router = APIRouter()
 
@@ -79,6 +79,7 @@ def _browse_reports(conn, report_type, q, category, status_filter, campus_id, of
 
 @router.get("/reports/lost")
 def list_lost_reports(
+    request: Request,
     q: Optional[str] = Query(default=None, max_length=200),
     category: Optional[str] = Query(default=None, max_length=80),
     status_filter: Optional[str] = Query(default=None, alias="status", max_length=80),
@@ -87,6 +88,7 @@ def list_lost_reports(
     limit: int = Query(default=24, ge=1, le=100),
     viewer: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
+    rate_limit(f"browse:{request.client.host if request.client else 'local'}", max_requests=120)
     with get_conn() as conn:
         rows, next_offset = _browse_reports(conn, "lost", q, category, status_filter, campus_id, offset, limit)
     return {"items": [_sanitize_lost(row, viewer) for row in rows], "next_offset": next_offset}
@@ -139,6 +141,7 @@ def create_lost_report(
 
 @router.get("/reports/found")
 def list_found_reports(
+    request: Request,
     q: Optional[str] = Query(default=None, max_length=200),
     category: Optional[str] = Query(default=None, max_length=80),
     status_filter: Optional[str] = Query(default=None, alias="status", max_length=80),
@@ -147,6 +150,7 @@ def list_found_reports(
     limit: int = Query(default=24, ge=1, le=100),
     viewer: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
+    rate_limit(f"browse:{request.client.host if request.client else 'local'}", max_requests=120)
     with get_conn() as conn:
         rows, next_offset = _browse_reports(conn, "found", q, category, status_filter, campus_id, offset, limit)
     return {"items": [_sanitize_found(row, viewer) for row in rows], "next_offset": next_offset}

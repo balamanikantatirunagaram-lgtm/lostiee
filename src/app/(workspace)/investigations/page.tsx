@@ -141,13 +141,13 @@ export default function AIInvestigationsPage() {
           </Card>
 
           <Card className="p-6 space-y-4">
-            <h2 className="text-base font-semibold text-slate-900">Recent AI Agent Activity</h2>
-            <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+            <h2 id="agent-activity-heading" className="text-base font-semibold text-slate-900">Recent AI Agent Activity</h2>
+            <div role="region" aria-labelledby="agent-activity-heading" tabIndex={0} className="space-y-3 max-h-96 overflow-y-auto pr-1">
               {agent_logs.map((log: any) => (
                 <div key={log.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-900">{log.agent_name}</span>
-                    <span className="text-slate-400 tabular-nums">{log.duration_ms}ms</span>
+                    <span className="text-slate-600 tabular-nums">{log.duration_ms}ms</span>
                   </div>
                   <p className="text-slate-600">{log.action}</p>
                 </div>

@@ -104,3 +104,68 @@ def test_cloud_image_analysis_requires_opt_in_and_skips_id_cards(monkeypatch):
             assert response.status_code == 200
             assert response.json()["visual_attributes"]["adapter"] == "local_cv_pillow"
         assert calls == ["photo.jpg"]
+
+
+def test_duplicate_report_flags_notify_campus_staff():
+    with TestClient(app) as client:
+        owner = login_as(client, "alex.chen")
+        event_time = datetime.now(timezone.utc) - timedelta(hours=1)
+        for _ in range(2):
+            response = client.post("/api/reports/lost", headers=owner, json=sample_report("lost", event_time))
+            assert response.status_code == 200
+        detection = response.json()["investigation"]["agent_trace"][0]
+        assert "suspicious_flags" not in detection
+        staff = login_as(client, "security.admin", "Admin123!")
+        inbox = client.get("/api/notifications", headers=staff).json()["notifications"]
+        alerts = [notice for notice in inbox if notice["title"] == "Suspicious Report Flagged: Illustrated campus bird guide"]
+        assert len(alerts) == 1
+        assert "Potential duplicate" in alerts[0]["body"]
+
+
+def test_report_specific_fields_persist_without_exposing_private_contact_preferences():
+    with TestClient(app) as client:
+        owner = login_as(client, "alex.chen")
+        finder = login_as(client, "maya.patel")
+        now = datetime.now(timezone.utc)
+        loss = client.post("/api/reports/lost", headers=owner, json=sample_report(
+            "lost", now - timedelta(hours=3), contact_preference="in_app",
+        ))
+        discovery = client.post("/api/reports/found", headers=finder, json=sample_report(
+            "found", now - timedelta(hours=1), found_condition="Damaged", custody_location="Private cabinet",
+        ))
+        assert loss.status_code == discovery.status_code == 200
+        own_report = next(report for report in client.get("/api/reports/mine", headers=owner).json()["lost_reports"]
+                          if report["id"] == loss.json()["report"]["id"])
+        assert own_report["contact_preference"] == "in_app"
+        public_loss = next(report for report in client.get("/api/reports/lost").json()["items"]
+                           if report["id"] == own_report["id"])
+        public_discovery = next(report for report in client.get("/api/reports/found").json()["items"]
+                                if report["id"] == discovery.json()["report"]["id"])
+        assert "contact_preference" not in public_loss
+        assert "custody_location" not in public_discovery
+        assert public_discovery["found_condition"] == "Damaged"
+
+
+def test_report_creation_limits_requests_per_account():
+    with TestClient(app) as client:
+        owner = login_as(client, "alex.chen")
+        finder = login_as(client, "maya.patel")
+        payload = sample_report("lost", datetime.now(timezone.utc) - timedelta(hours=1))
+        for _ in range(15):
+            assert client.post("/api/reports/lost", headers=owner, json=payload).status_code == 200
+        response = client.post("/api/reports/lost", headers=owner, json=payload)
+        assert response.status_code == 429
+        assert response.headers["retry-after"] == "60"
+        assert client.post("/api/reports/lost", headers=finder, json=payload).status_code == 200
+
+
+def test_verification_limits_repeated_incomplete_submissions():
+    with TestClient(app) as client:
+        owner = login_as(client, "alex.chen")
+        path = "/api/verification/match-wallet-1/submit"
+        incomplete = {"answers": [{"question_id": "missing-question", "answer": "Sample answer"}]}
+        for _ in range(8):
+            assert client.post(path, headers=owner, json=incomplete).status_code == 422
+        response = client.post(path, headers=owner, json=incomplete)
+        assert response.status_code == 429
+        assert response.headers["retry-after"] == "60"
