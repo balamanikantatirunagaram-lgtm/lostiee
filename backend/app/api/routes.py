@@ -440,40 +440,45 @@ def reverse_image_search(
 # ===========================================================================
 # Lost & Found Reports
 # ===========================================================================
+def _browse_reports(conn, report_type, q, category, status_filter, campus_id, offset, limit):
+    category_field, location_field = (
+        ("category", "last_known_location") if report_type == "lost"
+        else ("detected_category", "discovery_location")
+    )
+    clauses = ["1=1"]
+    params = []
+    for field, value in ((category_field, category), ("status", status_filter), ("campus_id", campus_id)):
+        if value and value != "All":
+            clauses.append(f"{field} = ?")
+            params.append(value)
+    for token in (q or "").lower().split()[:12]:
+        clauses.append(f"""(INSTR(LOWER(item_name), ?) > 0 OR INSTR(LOWER(description), ?) > 0
+                           OR INSTR(LOWER({location_field}), ?) > 0)""")
+        params.extend([token] * 3)
+    rows = [
+        dict(row) for row in conn.execute(
+            f"""SELECT * FROM {report_type}_reports WHERE {' AND '.join(clauses)}
+                ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?""",
+            (*params, limit + 1, offset),
+        )
+    ]
+    _attach_image_urls(conn, report_type, rows[:limit])
+    return rows[:limit], offset + limit if len(rows) > limit else None
+
+
 @router.get("/reports/lost")
 def list_lost_reports(
     q: Optional[str] = Query(default=None, max_length=200),
-    category: Optional[str] = Query(default=None),
-    status_filter: Optional[str] = Query(default=None, alias="status"),
-    campus_id: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None, max_length=80),
+    status_filter: Optional[str] = Query(default=None, alias="status", max_length=80),
+    campus_id: Optional[str] = Query(default=None, max_length=80),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=24, ge=1, le=100),
     viewer: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
-    clauses = ["1=1"]
-    params: List[Any] = []
-    if category and category != "All":
-        clauses.append("category = ?")
-        params.append(category)
-    if status_filter and status_filter != "All":
-        clauses.append("status = ?")
-        params.append(status_filter)
-    if campus_id:
-        clauses.append("campus_id = ?")
-        params.append(campus_id)
-    if q:
-        clauses.append("(LOWER(item_name) LIKE ? OR LOWER(description) LIKE ? OR LOWER(last_known_location) LIKE ?)")
-        like = f"%{q.lower()}%"
-        params.extend([like, like, like])
-
     with get_conn() as conn:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                f"SELECT * FROM lost_reports WHERE {' AND '.join(clauses)} ORDER BY created_at DESC",
-                params,
-            ).fetchall()
-        ]
-        _attach_image_urls(conn, "lost", rows)
-    return {"items": [_sanitize_lost(r, viewer) for r in rows]}
+        rows, next_offset = _browse_reports(conn, "lost", q, category, status_filter, campus_id, offset, limit)
+    return {"items": [_sanitize_lost(row, viewer) for row in rows], "next_offset": next_offset}
 
 
 @router.post("/reports/lost")
@@ -524,37 +529,16 @@ def create_lost_report(
 @router.get("/reports/found")
 def list_found_reports(
     q: Optional[str] = Query(default=None, max_length=200),
-    category: Optional[str] = Query(default=None),
-    status_filter: Optional[str] = Query(default=None, alias="status"),
-    campus_id: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None, max_length=80),
+    status_filter: Optional[str] = Query(default=None, alias="status", max_length=80),
+    campus_id: Optional[str] = Query(default=None, max_length=80),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=24, ge=1, le=100),
     viewer: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
-    clauses = ["1=1"]
-    params: List[Any] = []
-    if category and category != "All":
-        clauses.append("detected_category = ?")
-        params.append(category)
-    if status_filter and status_filter != "All":
-        clauses.append("status = ?")
-        params.append(status_filter)
-    if campus_id:
-        clauses.append("campus_id = ?")
-        params.append(campus_id)
-    if q:
-        clauses.append("(LOWER(item_name) LIKE ? OR LOWER(description) LIKE ? OR LOWER(discovery_location) LIKE ?)")
-        like = f"%{q.lower()}%"
-        params.extend([like, like, like])
-
     with get_conn() as conn:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                f"SELECT * FROM found_reports WHERE {' AND '.join(clauses)} ORDER BY created_at DESC",
-                params,
-            ).fetchall()
-        ]
-        _attach_image_urls(conn, "found", rows)
-    return {"items": [_sanitize_found(r, viewer) for r in rows]}
+        rows, next_offset = _browse_reports(conn, "found", q, category, status_filter, campus_id, offset, limit)
+    return {"items": [_sanitize_found(row, viewer) for row in rows], "next_offset": next_offset}
 
 
 @router.post("/reports/found")

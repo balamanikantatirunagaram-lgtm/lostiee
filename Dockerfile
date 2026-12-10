@@ -1,32 +1,27 @@
 FROM node:22-bookworm-slim
 
-# Install Python 3.11+, curl, and uv
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-venv python3-pip curl ca-certificates \
-  && rm -rf /var/lib/apt/lists/* \
-  && curl -LsSf https://astral.sh/uv/install.sh | sh
+COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /uvx /bin/
 
-ENV PATH="/root/.local/bin:${PATH}"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-venv curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# 1. Install backend dependencies
-COPY backend/pyproject.toml backend/
-RUN cd backend && uv sync --no-dev
+COPY backend/pyproject.toml backend/uv.lock backend/
+RUN cd backend && uv sync --locked --no-dev --python /usr/bin/python3
 
-# 2. Install & build root Next.js app
-COPY package*.json ./
-RUN npm ci
-COPY next.config.ts tsconfig.json postcss.config.mjs ./
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit
+COPY next.config.ts tsconfig.json postcss.config.mjs next-env.d.ts ./
 COPY src/ src/
 RUN npm run build
 
-# 3. Copy backend source & entrypoint
-COPY backend/ backend/
+COPY backend/app/ backend/app/
 COPY start.sh .
-RUN chmod +x start.sh
+RUN mkdir -p /app/backend/data && chown -R node:node /app/.next /app/backend/data
 
-ENV PORT=8080
+USER node
+ENV APP_ENV=production PORT=8080 DATA_DIR=/app/backend/data
 EXPOSE 8080
-
 CMD ["./start.sh"]

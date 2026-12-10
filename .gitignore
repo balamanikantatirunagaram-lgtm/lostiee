@@ -1,8 +1,7 @@
 # Environment files
 .env
-.env.local
-backend/.env
-frontend/.env.local
+.env.*
+!.env.example
 
 # Python & Node
 backend/.venv/
@@ -13,3 +12,7 @@ node_modules/
 .next/
 .vercel/
 *.db
+*.db-shm
+*.db-wal
+.pytest_cache/
+*.tsbuildinfo

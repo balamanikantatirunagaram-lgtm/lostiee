@@ -5,17 +5,15 @@ services:
     dockerfilePath: ./Dockerfile
     plan: starter
     healthCheckPath: /health
+    disk:
+      name: detective-data
+      mountPath: /app/backend/data
+      sizeGB: 1
     envVars:
-      - key: PORT
-        value: "3000"
+      - key: APP_ENV
+        value: production
       - key: SECRET_KEY
         generateValue: true
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_PUBLISHABLE_KEY
-        sync: false
-      - key: SUPABASE_SECRET_KEY
-        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: R2_ACCOUNT_ID
