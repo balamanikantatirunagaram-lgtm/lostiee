@@ -1,11 +1,15 @@
 import json
 import time
+from heapq import nlargest
 from typing import Any, Dict, List, Literal, Optional, TypedDict
 
+from app.db.database import get_conn, new_uuid, now_iso, using_postgres
+from app.services.matching import (
+    compute_weighted_match,
+    description_similarity,
+    get_matching_config,
+)
 from langgraph.graph import END, StateGraph
-
-from app.db.database import get_conn, new_uuid, now_iso
-from app.services.matching import compute_weighted_match, description_similarity, get_matching_config
 
 
 class InvestigationState(TypedDict):
@@ -138,11 +142,22 @@ def intelligent_matching_node(state: InvestigationState) -> InvestigationState:
     cfg = get_matching_config()
     trigger = state["trigger_type"]
     report = state["report_data"]
-    candidates: List[Dict[str, Any]] = []
+    evaluated = 0
+    qualifying = 0
+    top_candidates: List[Dict[str, Any]] = []
+    opposite = "found" if trigger == "lost" else "lost"
+    comparison = ">=" if trigger == "lost" else "<="
+    opposite_time = f"rep.{opposite}_at"
+    trigger_time = report[f"{trigger}_at"]
+    if using_postgres():
+        # Hosted report timestamps are normalized to UTC at intake, so the range can use the index.
+        temporal_scope = f"{opposite_time} {comparison} ?"
+    else:
+        # Older SQLite rows may have offsets or an unparseable timestamp.
+        temporal_scope = f"(datetime({opposite_time}) IS NULL OR datetime({opposite_time}) {comparison} datetime(?))"
 
     with get_conn() as conn:
         src_emb = _get_report_embedding(conn, trigger, state["report_id"])
-        opposite = "found" if trigger == "lost" else "lost"
         rows = conn.execute(
             f"""SELECT rep.*, ie.embedding AS candidate_embedding
                 FROM {opposite}_reports rep
@@ -153,11 +168,8 @@ def intelligent_matching_node(state: InvestigationState) -> InvestigationState:
                 LEFT JOIN image_embeddings ie ON ie.image_id = ii.id
                 WHERE rep.campus_id = ? AND rep.user_id != ?
                   AND rep.status NOT IN ('Verification Passed', 'Awaiting Handover', 'Recovered', 'Closed')
-                  AND (? IS NULL OR datetime(rep.{opposite}_at) IS NULL
-                       OR (CASE WHEN ? = 'lost' THEN datetime(rep.{opposite}_at) >= datetime(?)
-                                ELSE datetime(rep.{opposite}_at) <= datetime(?) END))""",
-            (report["campus_id"], report["user_id"], report[f"{trigger}_at"], trigger,
-             report[f"{trigger}_at"], report[f"{trigger}_at"]),
+                  AND {temporal_scope}""",
+            (report["campus_id"], report["user_id"], trigger_time),
         )
         for row in rows:
             opposite_report = dict(row)
@@ -170,22 +182,23 @@ def intelligent_matching_node(state: InvestigationState) -> InvestigationState:
                 lost, found = opposite_report, report
                 lost_embedding, found_embedding = opposite_embedding, src_emb
             scored = compute_weighted_match(lost, found, lost_embedding, found_embedding, cfg)
-            candidates.append({"lost_report": lost, "found_report": found, **scored})
-
-    candidates.sort(key=lambda c: c["overall_score"], reverse=True)
-    top_candidates = candidates[:5]
+            evaluated += 1
+            qualifying += int(scored["overall_score"] >= cfg["threshold_weak"])
+            candidate = {"lost_report": lost, "found_report": found, **scored}
+            if len(top_candidates) < 5 or candidate["overall_score"] > top_candidates[-1]["overall_score"]:
+                top_candidates = nlargest(5, [*top_candidates, candidate], key=lambda match: match["overall_score"])
     top_match = top_candidates[0] if top_candidates and top_candidates[0]["overall_score"] >= cfg["threshold_weak"] else None
 
     out = {
-        "candidates_evaluated": len(candidates),
-        "matches_above_threshold": sum(1 for c in candidates if c["overall_score"] >= cfg["threshold_weak"]),
+        "candidates_evaluated": evaluated,
+        "matches_above_threshold": qualifying,
         "top_score": top_candidates[0]["overall_score"] if top_candidates else 0.0,
     }
     dur = int((time.perf_counter() - t0) * 1000)
     _log_agent_action(
         state["investigation_id"],
         "IntelligentMatchingAgent",
-        f"Evaluated {len(candidates)} candidate reports via vector + weighted scoring",
+        f"Evaluated {evaluated} candidate reports via vector + weighted scoring",
         out,
         dur,
     )

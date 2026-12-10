@@ -7,10 +7,9 @@ import time
 from threading import Lock
 from typing import Any, Dict, Optional
 
+from app.core.config import get_settings
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-
-from app.core.config import get_settings
 
 SESSION_COOKIE = "detective_session"
 SESSION_SECONDS = 60 * 60 * 8

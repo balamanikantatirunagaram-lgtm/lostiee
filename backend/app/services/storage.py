@@ -6,7 +6,6 @@ from typing import Dict
 from urllib.parse import quote
 
 import httpx
-
 from app.core.config import get_settings
 
 
@@ -27,7 +26,7 @@ def active_storage_adapter() -> str:
         return "cloudflare_images"
     if s.r2_account_id and s.r2_access_key_id and s.r2_secret_access_key and s.r2_bucket_name:
         return "cloudflare_r2"
-    return "local_disk"
+    return "postgresql" if s.database_url else "local_disk"
 
 
 def _upload_to_cloudflare_images(filename: str, content: bytes, content_type: str) -> Dict[str, str]:

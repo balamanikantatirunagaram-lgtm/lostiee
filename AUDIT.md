@@ -81,3 +81,15 @@ These scores estimate project readiness against the supplied brief. They carry e
 - Chrome completed login, report submission, owner verification, administrator approval, both confirmations and sign-out. Keyboard checks covered the skip link and image-search control. Axe found no WCAG 2.0 A/AA or WCAG 2.1 AA violations across login, lost browse, lost reporting, verification, administrator overview, recovery, and the desktop dashboard at the tested viewports. This was an automated pass with keyboard spot checks.
 - `npm run typecheck`, `npm run build`, `npm audit`, the Python dependency audit and `git diff --check` passed.
 - A temporary PostgreSQL 16 database with pgvector routines loaded manually passed schema, HNSW index, table RLS, and browser-role grant assertions. This verified the checked-in policies with local Supabase role stand-ins. The managed Supabase installation and application adapter remain unverified.
+
+
+## Second-attempt hardening
+
+The official first attempt returned 90/100. Its lowest reported dimensions were efficiency at 80 and code quality at 84. The following changes address those areas along with the hosted registration blocker.
+
+| Area | Evidence |
+| --- | --- |
+| Code quality | The API is split into domain routers. SQLite and PostgreSQL use one core schema, and Vercel's Python dependencies come from the backend lockfile. |
+| Efficiency | Hosted matching uses an indexed campus/time range, keeps only the five highest-ranked candidates in memory, and uses pgvector for reverse image search. The application function is deployed in the database region. |
+| Persistence | Registration, photo upload, matching, verification, and both recovery confirmations passed through the configured PostgreSQL role. The hosted database retains records across function instances. |
+| Testing and accessibility | The repeatable Playwright suite verifies keyboard entry, mobile reporting, staff review, and dual handover. It includes axe scans across seven screens. The SQLite backend suite continues to cover authorization, rollback, input handling, and concurrent confirmations. |

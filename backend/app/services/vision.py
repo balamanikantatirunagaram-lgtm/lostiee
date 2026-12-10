@@ -6,11 +6,10 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 import numpy as np
-from PIL import Image
-from pydantic import BaseModel, Field, ValidationError
-
 from app.core.config import get_settings
 from app.models.schemas import ItemCategory
+from PIL import Image
+from pydantic import BaseModel, Field, ValidationError
 
 COLOR_PALETTE = {
     "black": (20, 20, 25),

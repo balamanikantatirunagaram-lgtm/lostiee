@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-
 from app.core.config import get_settings
 from app.db.database import get_conn
 

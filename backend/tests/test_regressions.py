@@ -88,7 +88,7 @@ def test_image_mismatch_owner_binding_and_rollback(monkeypatch):
             raise RuntimeError("Test transaction rollback")
 
         with monkeypatch.context() as patch:
-            patch.setattr("app.api.routes.run_detective_investigation", fail_graph)
+            patch.setattr("app.api.reports.run_detective_investigation", fail_graph)
             assert client.post("/api/reports/lost", headers=owner, json=report("lost", image_id=img)).status_code == 500
         with get_conn() as conn:
             assert conn.execute("SELECT COUNT(*) FROM lost_reports").fetchone()[0] == 2

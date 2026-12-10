@@ -16,3 +16,8 @@ node_modules/
 *.db-wal
 .pytest_cache/
 *.tsbuildinfo
+
+# Tool state and test output
+supabase/.temp/
+test-results/
+playwright-report/

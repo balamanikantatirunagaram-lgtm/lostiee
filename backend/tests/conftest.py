@@ -8,6 +8,7 @@ _test_dir = TemporaryDirectory(prefix="detective-tests-")
 os.environ.update({
     "APP_ENV": "test",
     "ENABLE_DEMO_DATA": "true",
+    "DATABASE_URL": "",
     "DATA_DIR": _test_dir.name,
     "UPLOAD_DIR": os.path.join(_test_dir.name, "uploads"),
     "SECRET_KEY": "deterministic-test-secret-aaaaaaaaaaaaaaaa",

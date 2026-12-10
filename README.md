@@ -11,6 +11,8 @@ npm ci
 npm test
 npm run typecheck
 npm run build
+npx playwright install chromium
+npm run test:browser
 ```
 
 Start the backend with `npm run backend:dev` and the frontend with `npm run dev` in separate terminals. Open `http://localhost:3000`. The default Next.js proxy routes API requests to port 8000. A fresh development database contains synthetic Northbridge reports, sample images, and demo accounts. The app runs locally without cloud credentials. Keep the demo on loopback.
@@ -32,9 +34,9 @@ Start the backend with `npm run backend:dev` and the frontend with `npm run dev`
 | Capability | Implementation |
 | --- | --- |
 | Authentication | Local accounts with PBKDF2 password hashing, signed sessions in HttpOnly same-site cookies, and database-backed role and deactivation checks. |
-| Persistence | FastAPI with SQLite, foreign keys, WAL mode and transactions for report intake and case transitions. |
-| Visual matching | A normalized 512-dimensional Pillow/NumPy descriptor with color, spatial and edge features. Optional Gemini enriches object categories and visual attributes. |
-| Storage | Local JPEG files by default. Optional Cloudflare R2 supports signed reads. Cloudflare Images is also available. |
+| Persistence | Vercel connects to PostgreSQL for durable accounts, reports and recovery. Local development uses SQLite. Both keep report intake and investigation writes in one transaction. |
+| Visual matching | A 512-dimensional descriptor encodes color, spatial and edge features. Hosted reverse search uses pgvector with an HNSW index. Optional Gemini labels visible objects and attributes. |
+| Storage | Hosted image bytes are stored in PostgreSQL by default. Pending uploads and ID card images require authorization. Local development stores normalized JPEG files on disk. Cloudflare adapters are optional. |
 | Notifications | In-app alerts with deduplication and read status. |
 | Campus maps | Leaflet with OpenStreetMap tiles and a text alternative for plotted reports. |
 
@@ -42,16 +44,18 @@ The default matching weights are 40% image, 25% description, 15% location, 15% t
 
 Use [.env.example](.env.example) to configure integrations. The optional Gemini adapter sends normalized photos over HTTPS using the server-side API key. Keep sensitive identifiers out of uploaded photos. Verification answers and report notes stay in the application database. [Gemini API reference](https://ai.google.dev/api/generate-content).
 
-## Single-instance deployment
+## Vercel deployment
 
-The Dockerfile and Render blueprint run Next.js and FastAPI together. Use a persistent volume for `DATA_DIR`, HTTPS at the public ingress, `APP_ENV=production`, and a random `SECRET_KEY` of at least 32 characters. Demo accounts are blocked in production. The Vercel handler uses temporary SQLite storage and is unsuitable for a persistent instance in its current form.
+The hosted app uses the Next.js and Python runtimes. Production requires a random server-only `SECRET_KEY` and a pooled `DATABASE_URL` for the restricted application role. The runtime role has access to the `lostiee` application schema. It has no schema-creation privileges. Deployment uses the Singapore function region to match the database.
 
-On a fresh production instance, run these from the container's `/app/backend` directory:
+Provision a PostgreSQL instance with pgvector in the `public` schema. Create the dedicated `lostiee_runtime` login and the isolated `lostiee` schema from a provisioning account. Apply [schema.sql](backend/app/db/schema.sql) and then [postgres.sql](backend/app/db/postgres.sql) with `search_path = lostiee, pg_catalog`. Seed the campus records before opening registration. Store the application's connection string in Vercel's production environment. The hosted environment blocks the documented local demo credentials.
 
-```sh
-.venv/bin/python -m app.manage add-campus MAIN "Main Campus" "Cambridge" 42.3736 -71.119
-# Register the intended staff account through the application before bootstrapping it.
-.venv/bin/python -m app.manage bootstrap-admin admin@example.edu
-```
+The Dockerfile and Render blueprint remain available for single-instance operation with a persistent disk and HTTPS ingress. The SQLite deployment can create a campus with `python -m app.manage add-campus` and bootstrap a registered staff account with `python -m app.manage bootstrap-admin`.
 
-The PostgreSQL/pgvector migrations are included for future integration. The running app uses SQLite and local authentication. Email confirmation and password reset delivery, Firebase Cloud Messaging, Supabase Auth/Storage, CLIP/SigLIP, and YOLO remain unimplemented. See [AUDIT.md](AUDIT.md) for the requirement-by-requirement evaluation and verification results.
+## Design assumptions
+
+- Reports in the same campus can match when the discovery happened on or after the reported loss. The match score is a lead for investigation. A campus administrator reviews evidence before the independent handover confirmations.
+- Hosted browse pages show public report descriptions. Staff and owners receive access only to the private information allowed by their case role.
+- The hosted demo uses a synthetic Northbridge campus. Campus identity verification, password reset email delivery, and push notifications remain pending. The shipped notification channel is in-app.
+
+See [AUDIT.md](AUDIT.md) for the requirements mapping and verification record.
