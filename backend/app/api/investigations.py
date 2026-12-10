@@ -27,6 +27,7 @@ from app.models.schemas import (
     MatchActionRequest,
     VerificationSubmitRequest,
 )
+from app.services.notifications import case_notice, notify_reviewers
 from fastapi import APIRouter, Depends, HTTPException
 
 router = APIRouter()
@@ -75,7 +76,7 @@ def get_investigations_dashboard(viewer: Optional[dict] = Depends(get_optional_u
         matches = [
             dict(row) for row in conn.execute(
                 f"""SELECT pm.id, pm.overall_score, pm.image_score, pm.description_score, pm.location_score,
-                           pm.time_score, pm.category_score, pm.confidence_tier, pm.explanation,
+                           pm.time_score, pm.category_score, pm.confidence_tier, pm.explanation, pm.status,
                            lr.item_name AS lost_item_name, fr.item_name AS found_item_name, lr.last_known_location
                     {match_source} ORDER BY pm.overall_score DESC LIMIT 50""", params,
             )
@@ -104,6 +105,11 @@ def get_match_details(match_id: str, viewer: Dict[str, Any] = Depends(get_curren
             raise HTTPException(status_code=404, detail="Match not found")
         parties = _assert_match_participant_or_admin(conn, match, viewer)
         can_verify = viewer["id"] == parties["owner"]
+        can_review = (
+            _scope_admin(viewer, parties["campus_id"])
+            and viewer["id"] not in (parties["owner"], parties["finder"])
+            and match["status"] in REVIEWABLE_MATCH_STATES
+        )
         m = dict(match)
         m["matching_characteristics"] = json.loads(m["matching_characteristics"] or "[]")
 
@@ -132,6 +138,7 @@ def get_match_details(match_id: str, viewer: Dict[str, Any] = Depends(get_curren
     return {
         "match": m,
         "can_verify": can_verify,
+        "can_review": can_review,
         "lost_report": _sanitize_lost(lost, viewer),
         "found_report": _sanitize_found(found, viewer),
         "investigation": inv,
@@ -152,16 +159,23 @@ def act_on_match(match_id: str, payload: MatchActionRequest, user: dict = Depend
             has_questions = conn.execute(
                 "SELECT 1 FROM verification_questions WHERE match_id = ?", (match_id,),
             ).fetchone()
-            if has_questions:
-                _set_case_status(conn, match, "Awaiting Verification", "awaiting_verification", ts)
-            else:
-                _set_case_status(conn, match, "Disputed", "flagged", ts, flag=True)
+            report_status, status = (
+                ("Awaiting Verification", "awaiting_verification") if has_questions else ("Disputed", "flagged")
+            )
         elif payload.action == "reject":
-            _set_case_status(conn, match, "Under Investigation", "rejected", ts)
+            report_status, status = "Under Investigation", "rejected"
         else:
-            _set_case_status(conn, match, "Disputed", "flagged", ts, flag=True)
-    _audit(user["id"], f"MATCH_{payload.action.upper()}", "potential_matches", match_id, {"reason": payload.reason}, user["ip"])
-    return {"status": "ok", "action": payload.action}
+            report_status, status = "Disputed", "flagged"
+
+        if status != match["status"]:
+            _set_case_status(conn, match, report_status, status, ts, flag=status == "flagged")
+            if status == "flagged":
+                notify_reviewers(conn, match_id, parties, ts)
+            _audit(
+                user["id"], f"MATCH_{payload.action.upper()}", "potential_matches", match_id,
+                {"reason": payload.reason}, user["ip"], conn=conn,
+            )
+    return {"status": "ok", "action": payload.action, "case_status": status}
 
 
 @router.get("/verification/{match_id}")
@@ -194,6 +208,7 @@ def get_verification_workflow(match_id: str, user: dict = Depends(get_current_us
         "match": dict(match), "questions": questions, "responses": responses,
         "can_submit": user["id"] == parties["owner"] and match["status"] == "awaiting_verification",
         "can_review": can_review and match["status"] in REVIEWABLE_MATCH_STATES,
+        "approval_requires_note": match["status"] != "awaiting_admin_review",
     }
 
 
@@ -227,8 +242,8 @@ def submit_verification_answers(match_id: str, payload: VerificationSubmitReques
         report_status = "Awaiting Verification" if result["passed"] else "Disputed"
         match_status = "awaiting_admin_review" if result["passed"] else "disputed"
         _set_case_status(conn, match, report_status, match_status, ts, flag=True)
-
-    _audit(user["id"], "VERIFICATION_SUBMITTED", "potential_matches", match_id, result, user["ip"])
+        notify_reviewers(conn, match_id, parties, ts)
+        _audit(user["id"], "VERIFICATION_SUBMITTED", "potential_matches", match_id, result, user["ip"], conn=conn)
     return {"response_id": response_id, **result}
 
 
@@ -241,6 +256,10 @@ def admin_review_verification(match_id: str, payload: AdminVerificationReviewReq
         if not _scope_admin(admin, parties["campus_id"]) or admin["id"] in (parties["owner"], parties["finder"]):
             raise HTTPException(status_code=403, detail="An independent administrator for this campus must review the case")
         _require_match_state(match, REVIEWABLE_MATCH_STATES)
+        if payload.decision == "approve" and match["status"] != "awaiting_admin_review" and len(payload.notes) < 10:
+            raise HTTPException(status_code=422, detail="Describe the independent evidence you checked before approving this case")
+        if payload.decision == "dispute" and match["status"] == "disputed":
+            return {"status": "ok", "decision": payload.decision}
         conn.execute(
             "UPDATE verification_responses SET admin_reviewed_by = ?, admin_decision = ?, updated_at = ? WHERE match_id = ?",
             (admin["id"], payload.decision, ts, match_id),
@@ -268,5 +287,16 @@ def admin_review_verification(match_id: str, payload: AdminVerificationReviewReq
         else:
             _set_case_status(conn, match, "Disputed", "disputed", ts, flag=True)
 
-    _audit(admin["id"], f"ADMIN_REVIEW_{payload.decision.upper()}", "potential_matches", match_id, {"notes": payload.notes}, admin["ip"])
+        titles = {
+            "approve": ("claim_approved", "Ownership approved", "Open Recovery to see the handover instructions."),
+            "reject": ("claim_rejected", "Match closed after review", "Your report remains open for other matches."),
+            "dispute": ("claim_disputed", "Campus staff need more evidence", "Contact your campus lost-property desk about this case."),
+        }
+        kind, title, body = titles[payload.decision]
+        case_notice(conn, match_id=match_id, user_id=parties["owner"], kind=kind,
+                    title=title, body=body, created_at=ts)
+        _audit(
+            admin["id"], f"ADMIN_REVIEW_{payload.decision.upper()}", "potential_matches", match_id,
+            {"notes": payload.notes}, admin["ip"], conn=conn,
+        )
     return {"status": "ok", "decision": payload.decision}

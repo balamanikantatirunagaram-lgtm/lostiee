@@ -7,27 +7,52 @@ import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/Badge";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { noticeLink, type InboxData } from "@/lib/notifications";
+
+interface DashboardMatch {
+  id: string;
+  lost_item_name: string;
+  last_known_location: string;
+  overall_score: number;
+  confidence_tier: string;
+  status: string;
+}
 
 export default function StudentDashboardPage() {
   const { user, loading } = useAuth();
-  const [mine, setMine] = useState<{ lost_reports: any[]; found_reports: any[] }>({
+  const [mine, setMine] = useState<{ lost_reports: { id: string }[]; found_reports: { id: string }[] }>({
     lost_reports: [],
     found_reports: [],
   });
-  const [notifications, setNotifications] = useState<any[]>([]);
-  const [matches, setMatches] = useState<any[]>([]);
+  const [inbox, setInbox] = useState<InboxData | null>(null);
+  const [matches, setMatches] = useState<DashboardMatch[]>([]);
+  const [hasLoadError, setHasLoadError] = useState(false);
 
   useEffect(() => {
-    apiFetch("/api/investigations")
-      .then((d) => setMatches(d.matches || []))
-      .catch(() => {});
-
-    if (user) {
-      apiFetch("/api/reports/mine").then(setMine).catch(() => {});
-      apiFetch("/api/notifications")
-        .then((d) => setNotifications(d.notifications || []))
-        .catch(() => {});
+    if (!user) {
+      setInbox(null);
+      setMatches([]);
+      setMine({ lost_reports: [], found_reports: [] });
+      setHasLoadError(false);
+      return;
     }
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    Promise.allSettled([
+      apiFetch<{ matches: DashboardMatch[] }>("/api/investigations", options),
+      apiFetch<{ lost_reports: { id: string }[]; found_reports: { id: string }[] }>("/api/reports/mine", options),
+      apiFetch<InboxData>("/api/notifications", options),
+    ]).then(([investigations, reports, notifications]) => {
+      if (controller.signal.aborted) return;
+      if (investigations.status === "fulfilled") {
+        setMatches(investigations.value.matches.filter((match) =>
+          !["rejected", "recovered", "superseded"].includes(match.status)));
+      }
+      if (reports.status === "fulfilled") setMine(reports.value);
+      if (notifications.status === "fulfilled") setInbox(notifications.value);
+      setHasLoadError([investigations, reports, notifications].some((response) => response.status === "rejected"));
+    });
+    return () => controller.abort();
   }, [user]);
 
   if (loading) {
@@ -76,6 +101,10 @@ export default function StudentDashboardPage() {
         </Card>
       )}
 
+      {hasLoadError && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+        Some dashboard data could not load. Refresh the page to try again.
+      </p>}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-5 space-y-1">
           <div className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
@@ -94,9 +123,9 @@ export default function StudentDashboardPage() {
         <Card className="p-5 space-y-1">
           <div className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
             <Bell className="w-4 h-4 text-amber-600" />
-            Alerts &amp; Updates
+            Unread notifications
           </div>
-          <div className="text-2xl font-semibold text-slate-900">{notifications.length}</div>
+          <div className="text-2xl font-semibold text-slate-900">{inbox?.unread_count ?? "—"}</div>
         </Card>
       </div>
 
@@ -141,13 +170,19 @@ export default function StudentDashboardPage() {
             </Link>
           </div>
           <div className="space-y-3">
-            {notifications.slice(0, 4).map((n) => (
-              <div key={n.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1">
-                <div className="text-sm font-medium text-slate-900">{n.title}</div>
-                <p className="text-xs text-slate-600">{n.body}</p>
-              </div>
-            ))}
-            {notifications.length === 0 && (
+            {inbox?.notifications.slice(0, 4).map((notice) => {
+              const action = noticeLink(notice);
+              return (
+                <div key={notice.id} className="space-y-1 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+                  <h3 className="text-sm font-medium text-slate-900">{notice.title}</h3>
+                  <p className="text-xs text-slate-600">{notice.body}</p>
+                  {action && <Link href={action.href} className="inline-block text-sm font-medium text-blue-800 hover:underline">
+                    {action.label}
+                  </Link>}
+                </div>
+              );
+            })}
+            {!inbox?.notifications.length && (
               <p className="text-sm text-slate-500">
                 {user ? "No notifications yet." : "Sign in to view your notifications."}
               </p>

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Bell, LogOut, Menu, Search, ShieldCheck, Sparkles, User as UserIcon, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/api";
+import { UNREAD_COUNT_EVENT } from "@/lib/notifications";
 
 export function Navbar() {
   const pathname = usePathname();
@@ -26,6 +27,12 @@ export function Navbar() {
       .catch(() => {});
     return () => request.abort();
   }, [user, pathname]);
+
+  useEffect(() => {
+    const update = (event: Event) => setUnread((event as CustomEvent<number>).detail);
+    window.addEventListener(UNREAD_COUNT_EVENT, update);
+    return () => window.removeEventListener(UNREAD_COUNT_EVENT, update);
+  }, []);
 
   const isAdmin = user?.role === "campus_admin" || user?.role === "super_admin";
 

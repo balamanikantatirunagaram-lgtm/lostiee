@@ -1,8 +1,9 @@
 import json
+from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
 
 from app.core.config import get_settings
-from app.db.database import get_conn, new_uuid, now_iso
+from app.db.database import DatabaseConnection, get_conn, new_uuid, now_iso
 from app.services.storage import presign_r2_get_url
 from fastapi import HTTPException
 
@@ -39,10 +40,12 @@ def _audit(
     resource_id: Optional[str] = None,
     details: Optional[Dict[str, Any]] = None,
     ip: Optional[str] = None,
+    *,
+    conn: DatabaseConnection | None = None,
 ) -> None:
     ts = now_iso()
-    with get_conn() as conn:
-        conn.execute(
+    with (nullcontext(conn) if conn is not None else get_conn()) as transaction:
+        transaction.execute(
             "INSERT INTO audit_logs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (new_uuid(), actor_user_id, action, resource_type, resource_id, json.dumps(details or {}), ip, ts, ts),
         )

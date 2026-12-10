@@ -95,3 +95,10 @@ The official first attempt returned 90/100. Its lowest reported dimensions were 
 | Testing and accessibility | The repeatable Playwright suite verifies keyboard entry, mobile reporting, staff review, and dual handover. It includes axe scans across seven screens. The SQLite backend suite continues to cover authorization, rollback, input handling, and concurrent confirmations. |
 
 A PostgreSQL benchmark queried the same 3,000 synthetic 512-dimensional vectors five times per strategy. Median database execution time was **0.329 ms with HNSW** and **14.366 ms for an exact scan**. The index returned the same ten IDs as the exact scan for the tested query. The benchmark measures database execution on synthetic data. Real-image retrieval quality and end-to-end request latency require separate measurements.
+
+### Case flow follow-up
+
+- Case updates, notifications, and audit records now commit together. Staff receive review alerts, owners receive decisions and pickup updates, and both parties receive a completion notice.
+- Manual approval of a flagged or disputed claim requires staff to record the independent evidence they checked. Scheduling rejects past appointments. Repeated requests do not duplicate notifications or confirmation events.
+- Match details show the current stage and the next action available to the signed-in user. The notification inbox links to review evidence or a specific handover.
+- Added regression cases for rejection, missing verification questions, notification access, idempotent confirmation, competing matches, and transactional rollback. The browser journey now covers the staff review alert, scheduling, and the owner's handover link.

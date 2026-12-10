@@ -1,31 +1,51 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+import { CaseProgress } from "@/components/CaseProgress";
 import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/api";
+
+interface EvidenceAnswer { question_id: string; answer: string }
+interface EvidenceQuestion { id: string; question_text: string; expected_answer?: string }
+interface VerificationResult { passed: boolean; evaluation_score: number; evaluator_notes: string }
+interface VerificationData {
+  match: { status: string };
+  questions: EvidenceQuestion[];
+  responses: { id: string; evaluation_score: number; passed: boolean; admin_decision?: string; created_at: string; answers?: EvidenceAnswer[] }[];
+  can_submit: boolean;
+  can_review: boolean;
+  approval_requires_note: boolean;
+}
 
 export default function OwnershipVerificationPage() {
   const { matchId } = useParams<{ matchId: string }>();
   const router = useRouter();
   const { user, loading } = useAuth();
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<VerificationData | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<VerificationResult | null>(null);
+  const [reviewNotes, setReviewNotes] = useState("");
+  const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const load = () => {
-    apiFetch(`/api/verification/${matchId}`)
-      .then(setData)
-      .catch((err) => setError(err.message));
-  };
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const workflow = await apiFetch<VerificationData>(`/api/verification/${matchId}`, { signal });
+    setData(workflow);
+  }, [matchId]);
 
   useEffect(() => {
-    if (user) load();
-  }, [user, matchId]);
+    if (!user) return;
+    const controller = new AbortController();
+    load(controller.signal).catch((err) => {
+      if (!controller.signal.aborted) setError(err.message);
+    });
+    return () => controller.abort();
+  }, [user, load]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,17 +53,17 @@ export default function OwnershipVerificationPage() {
     setError("");
     try {
       const payload = {
-        answers: (data?.questions || []).map((q: any) => ({
+        answers: (data?.questions || []).map((q) => ({
           question_id: q.id,
           answer: answers[q.id] || "",
         })),
       };
-      const res = await apiFetch(`/api/verification/${matchId}/submit`, {
+      const res = await apiFetch<VerificationResult>(`/api/verification/${matchId}/submit`, {
         method: "POST",
         body: JSON.stringify(payload),
       });
       setResult(res);
-      load();
+      await load();
     } catch (err: any) {
       setError(err.message || "Verification submission failed");
     } finally {
@@ -53,13 +73,21 @@ export default function OwnershipVerificationPage() {
 
   const handleAdminDecision = async (decision: "approve" | "reject" | "dispute") => {
     setError("");
+    setNotice("");
+    if (decision === "approve" && data?.approval_requires_note && reviewNotes.trim().length < 10) {
+      setError("Describe the independent evidence you checked before approving this case.");
+      document.getElementById("review-notes")?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       await apiFetch(`/api/verification/${matchId}/admin-review`, {
         method: "POST",
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({ decision, notes: reviewNotes }),
       });
-      load();
+      setNotice(decision === "approve" ? "Handover approved. The owner has been notified."
+        : decision === "reject" ? "The match was closed." : "The case remains with campus staff.");
+      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Review could not be saved");
     } finally {
@@ -99,6 +127,10 @@ export default function OwnershipVerificationPage() {
         </div>
       )}
 
+      {!data && !error && <p role="status" className="text-sm text-slate-600">Loading case evidence…</p>}
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-800">{notice}</p>}
+      {data && <CaseProgress status={data.match.status} />}
+
       {result && (
         <Card
           className={`p-5 space-y-2 ${
@@ -119,24 +151,19 @@ export default function OwnershipVerificationPage() {
             )}
           </div>
           <p className="text-xs text-slate-700">{result.evaluator_notes}</p>
-          {result.passed && (
-            <button
-              onClick={() => router.push("/recovery")}
-              className="mt-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium"
-            >
-              Proceed to Recovery Tracking
-            </button>
-          )}
         </Card>
       )}
 
-      {data && !data.can_submit && !data.can_review && (
-        <p role="status" className="text-sm text-slate-700">Case status · {data.match.status.replaceAll("_", " ")}</p>
+      {data && ["verification_passed", "recovered"].includes(data.match.status) && (
+        <Link href={`/recovery#handover-${encodeURIComponent(matchId)}`}
+          className="inline-block rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white">
+          Open handover
+        </Link>
       )}
 
       {data?.can_submit && <Card className="p-6 space-y-5">
         <form onSubmit={handleSubmit} className="space-y-4">
-          {(data?.questions || []).map((q: any, idx: number) => (
+          {(data?.questions || []).map((q, idx) => (
             <div key={q.id} className="space-y-1.5">
               <label htmlFor={q.id} className="block text-sm font-medium text-slate-800">
                 {idx + 1}. {q.question_text}
@@ -162,22 +189,22 @@ export default function OwnershipVerificationPage() {
         </form>
       </Card>}
 
-      {(data?.responses || []).length > 0 && (
+      {data && data.responses.length > 0 && (
         <Card className="p-5 space-y-3">
           <div className="text-sm font-semibold text-slate-900">Verification Attempt History</div>
           <div className="space-y-2">
-            {data.responses.map((r: any) => (
+            {data.responses.map((r) => (
               <div key={r.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-900">
                     Score: {r.evaluation_score}% • {r.passed ? "Passed" : "Flagged / Review"}
                   </span>
-                  <span className="text-slate-400">{new Date(r.created_at).toLocaleString()}</span>
+                  <span className="text-slate-600">{new Date(r.created_at).toLocaleString()}</span>
                 </div>
                 {r.admin_decision && <p>Staff decision · {r.admin_decision}</p>}
                 {r.answers && <dl className="space-y-2">
-                  {r.answers.map((answer: { question_id: string; answer: string }) => {
-                    const question = data.questions.find((q: { id: string }) => q.id === answer.question_id);
+                  {r.answers.map((answer) => {
+                    const question = data.questions.find(q => q.id === answer.question_id);
                     return <div key={answer.question_id}>
                       <dt className="font-medium">{question?.question_text}</dt>
                       <dd>Claimant response · {answer.answer}</dd>
@@ -193,11 +220,20 @@ export default function OwnershipVerificationPage() {
 
       {data?.can_review && (
         <Card className="p-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <ShieldCheck className="w-4 h-4 text-blue-600" />
-            Administrator Human-in-the-Loop Decision
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <ShieldCheck className="h-4 w-4 text-blue-700" aria-hidden="true" />
+            Staff decision
+          </h2>
+          <div className="space-y-1">
+            <label htmlFor="review-notes" className="block text-sm font-medium">Review notes</label>
+            <textarea id="review-notes" rows={3} value={reviewNotes} maxLength={1000}
+              onChange={(event) => setReviewNotes(event.target.value)} aria-describedby="review-notes-help"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <p id="review-notes-help" className="text-xs text-slate-600">
+              {data.approval_requires_note ? "Approval requires a description of the evidence you independently checked." : "Optional. Saved in the administrator audit log."}
+            </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               disabled={submitting}
               onClick={() => handleAdminDecision("approve")}

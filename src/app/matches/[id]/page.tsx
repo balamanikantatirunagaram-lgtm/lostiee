@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, Bot, CheckCircle2, Flag, ShieldCheck, XCircle } from "lucide-react";
+import { CaseProgress } from "@/components/CaseProgress";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/Badge";
 import { useAuth } from "@/context/AuthContext";
@@ -14,7 +15,7 @@ export default function MatchDetailsPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
   const [data, setData] = useState<any>(null);
-  const [showHistory, setShowHistory] = useState(true);
+  const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -73,7 +74,7 @@ export default function MatchDetailsPage() {
     return <div className="py-12 text-center text-sm text-slate-500">Loading match dossier...</div>;
   }
 
-  const { match, lost_report, found_report, investigation, agent_logs, can_verify } = data;
+  const { match, lost_report, found_report, investigation, agent_logs, can_verify, can_review } = data;
   const canAct = ["pending", "awaiting_verification"].includes(match.status);
 
   return (
@@ -85,11 +86,11 @@ export default function MatchDetailsPage() {
             <StatusBadge label={match.confidence_tier} />
           </div>
           <p className="text-sm text-slate-500">
-            Weighted Score: <strong className="text-blue-600">{match.overall_score}%</strong> — Similarity never proves ownership; complete verification before handover.
+            Match confidence <strong className="text-blue-700">{match.overall_score}%</strong>
           </p>
         </div>
 
-{canAct && (
+        {canAct && (
         <div className="flex flex-wrap gap-2">
           {can_verify && <button
             disabled={busy}
@@ -97,7 +98,7 @@ export default function MatchDetailsPage() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
           >
             <ShieldCheck className="w-4 h-4" />
-            Start Verification
+            {match.status === "awaiting_verification" ? "Continue Verification" : "Start Verification"}
           </button>}
           <button
             disabled={busy}
@@ -117,7 +118,19 @@ export default function MatchDetailsPage() {
           </button>
         </div>
         )}
+        {can_review && (
+          <Link href={`/verification/${id}`} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white">
+            Review evidence
+          </Link>
+        )}
+        {can_verify && ["verification_passed", "recovered"].includes(match.status) && (
+          <Link href={`/recovery#handover-${encodeURIComponent(id)}`} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white">
+            Open handover
+          </Link>
+        )}
       </div>
+
+      <CaseProgress status={match.status} />
 
       {/* Side-by-side Comparison */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -193,6 +206,7 @@ export default function MatchDetailsPage() {
             <h2 className="text-base font-semibold text-slate-900">AI Investigation Summary</h2>
             <button
               onClick={() => setShowHistory(!showHistory)}
+              aria-expanded={showHistory}
               className="text-xs text-blue-600 hover:underline"
             >
               {showHistory ? "Hide Investigation History" : "View Investigation History"}

@@ -135,7 +135,7 @@ def test_independent_approval_and_concurrent_confirmations():
 
         assert client.post(f"/api/matches/{match}/action", headers=owner, json={"action": "flag_admin"}).status_code == 200
         assert client.post(f"/api/verification/{match}/admin-review", headers=admin,
-                           json={"decision": "approve"}).status_code == 200
+                           json={"decision": "approve", "notes": "Custody desk checked the engraved owner initials."}).status_code == 200
         owner_record = client.get("/api/recovery", headers=owner).json()["records"][0]
         assert "handover_code" not in client.get("/api/recovery", headers=finder).json()["records"][0]
         assert "handover_code" not in client.get("/api/recovery", headers=admin).json()["records"][0]
