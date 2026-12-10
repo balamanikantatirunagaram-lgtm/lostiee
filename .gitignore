@@ -1,0 +1,15 @@
+# Environment files
+.env
+.env.local
+backend/.env
+frontend/.env.local
+
+# Python & Node
+backend/.venv/
+__pycache__/
+*.py[cod]
+backend/data/
+node_modules/
+.next/
+.vercel/
+*.db
