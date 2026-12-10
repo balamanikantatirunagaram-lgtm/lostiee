@@ -25,6 +25,18 @@ test("mobile reporting and independent dual handover", async ({ page }) => {
   page.setDefaultTimeout(12_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort());
+  await page.goto("/");
+  await page.getByRole("link", { name: "Explore 24 sample cases" }).click();
+  await expect(page.getByRole("heading", { name: "Explore 24 sample cases" })).toBeVisible();
+  await expect(page.locator("section a[href^='/demo/']")).toHaveCount(24);
+  await audit(page);
+  await page.getByRole("link", { name: /Brown library wallet/ }).click();
+  await expect(page.getByRole("heading", { name: "Recovered" })).toBeVisible();
+  await expect(page.getByText("Read-only demo", { exact: true })).toBeVisible();
+  await page.goto("/report-lost");
+  await expect(page.getByRole("link", { name: "Sign in to continue" })).toHaveAttribute("href", "/login?next=/report-lost");
+  await expect(page.getByLabel("Item Name")).toHaveCount(0);
+
   await page.goto("/login");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
@@ -45,7 +57,37 @@ test("mobile reporting and independent dual handover", async ({ page }) => {
   await page.getByLabel("Item Name").fill("Browser test book");
   await page.getByLabel("Item Description").fill("Blue paperback from the science library");
   await page.getByLabel("Last Known Location").fill("Science Library");
-  await page.getByLabel("Date & Approximate Time").fill("2026-12-10T10:00");
+  const previous = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  const lossTime = new Date(previous.getTime() - previous.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  await page.getByLabel("Date & Approximate Time").fill(lossTime);
+  const uploadResponse = page.waitForResponse((response) => response.url().endsWith("/api/images/upload"));
+  const originalSize = await page.locator("#report-photo").evaluate(async (element: HTMLInputElement) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1600;
+    canvas.height = 1100;
+    const context = canvas.getContext("2d", { alpha: false })!;
+    const image = context.createImageData(canvas.width, canvas.height);
+    const pixels = new Uint32Array(image.data.buffer);
+    let seed = 12345678;
+    for (let index = 0; index < pixels.length; index++) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      pixels[index] = seed | 0xff000000;
+    }
+    context.putImageData(image, 0, 0);
+    const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("Could not create the sample photo");
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([png], "large-sample.png", { type: "image/png" }));
+    element.files = transfer.files;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+    return png.size;
+  });
+  expect(originalSize).toBeGreaterThan(4_000_000);
+  const uploaded = await uploadResponse;
+  expect(uploaded.ok()).toBe(true);
+  expect(await uploaded.json()).toHaveProperty("image_id", expect.any(String));
   await audit(page);
   await page.getByRole("button", { name: /Submit Lost Report/ }).click();
   await expect(page.getByText(/Investigation Launched/)).toBeVisible();

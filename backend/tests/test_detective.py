@@ -1,5 +1,6 @@
 import io
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -118,7 +119,7 @@ def test_end_to_end_detective_workflow_and_privacy():
                 "last_known_location": "Science & Engineering Library",
                 "latitude": 42.3748,
                 "longitude": -71.1165,
-                "lost_at": "2026-12-10T10:00:00Z",
+                "lost_at": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),
                 "distinguishing_characteristics": "Silver initial sticker M inside case",
                 "private_verification_notes": "Contains a USB-C braided blue cable inside pouch",
                 "image_id": img_id,
@@ -284,7 +285,7 @@ def test_input_validation_and_security_headers():
                 "last_known_location": "Library",
                 "latitude": 999.0,
                 "longitude": -71.1,
-                "lost_at": "2026-12-10T10:00:00Z",
+                "lost_at": (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),
             },
         )
         assert bad_report.status_code == 422

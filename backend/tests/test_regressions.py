@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import io
 import json
 
@@ -21,12 +22,12 @@ def report(report_type, **overrides):
     if report_type == "lost":
         payload.update(
             category="Accessories", last_known_location="Science Library",
-            lost_at="2026-12-10T10:00:00Z", private_verification_notes="Owner-only note",
+            lost_at=(datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(), private_verification_notes="Owner-only note",
         )
     else:
         payload.update(
             detected_category="Accessories", discovery_location="Science Library",
-            found_at="2026-12-10T11:00:00Z", private_identifying_details="Private engraving ORBIT-SEVENTEEN",
+            found_at=(datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(), private_identifying_details="Private engraving ORBIT-SEVENTEEN",
         )
     return {**payload, **overrides}
 

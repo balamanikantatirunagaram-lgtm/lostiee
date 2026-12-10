@@ -7,6 +7,12 @@ import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/api";
 
+function destination(role: string) {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (next === "/report-lost" || next === "/report-found") return next;
+  return role === "student" ? "/dashboard" : "/admin";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { login, register } = useAuth();
@@ -36,10 +42,10 @@ export default function LoginPage() {
     try {
       if (mode === "login") {
         const u = await login(email, password);
-        router.push(u.role === "student" ? "/dashboard" : "/admin");
+        router.push(destination(u.role));
       } else if (mode === "register") {
         await register({ email, password, full_name: fullName, student_id: studentId, department });
-        router.push("/dashboard");
+        router.push(destination("student"));
       } else {
         const res = await apiFetch("/api/auth/forgot-password", {
           method: "POST",
@@ -59,7 +65,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const u = await login(demoEmail, demoPw);
-      router.push(u.role === "student" ? "/dashboard" : "/admin");
+      router.push(destination(u.role));
     } catch (err: any) {
       setError(err.message);
     } finally {

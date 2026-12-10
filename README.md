@@ -2,7 +2,11 @@
 
 A campus lost-and-found app that compares lost and found reports using photos, descriptions, location, time, and category. Six LangGraph stages intake reports, rank candidates, explain similarities, prepare ownership questions, send in-app alerts, and coordinate recovery. A campus administrator reviews ownership evidence before the owner and an independent administrator confirm handover.
 
-## Run the demo
+## Try the public demo
+
+[Explore 24 sample cases](https://lostiee.vercel.app/demo). Each case has a sample report, an investigation clue, and an outcome. The demo covers monitoring, ownership verification, campus review, scheduled handover, rejected matches, and recovery. These fictional cases are read-only and separate from live reports.
+
+## Run the full writable demo locally
 
 Install Node.js 22+, Python 3.11+ and uv. From the repository root:
 
@@ -40,9 +44,9 @@ Start the backend with `npm run backend:dev` and the frontend with `npm run dev`
 | Notifications | In-app alerts with deduplication and read status. |
 | Campus maps | Leaflet with OpenStreetMap tiles and a text alternative for plotted reports. |
 
-The default matching weights are 40% image, 25% description, 15% location, 15% time, and 5% category. The default score thresholds are 85, 70, and 50. Recovery always requires staff approval and two confirmations.
+The default matching weights are 40% image, 25% description, 15% location, 15% time, and 5% category. The default score thresholds are 85, 70, and 50. Automatic matching considers discoveries within 14 days of the loss on the same campus, with a 2 km radius where both reports have coordinates. Recovery always requires staff approval and two confirmations.
 
-Use [.env.example](.env.example) to configure integrations. The optional Gemini adapter sends normalized photos over HTTPS using the server-side API key. Keep sensitive identifiers out of uploaded photos. Verification answers and report notes stay in the application database. [Gemini API reference](https://ai.google.dev/api/generate-content).
+Use [.env.example](.env.example) to configure integrations. Large photos are resized in the browser and uploads are capped at 4 MB on Vercel. Gemini photo description requires explicit consent and skips photos declared as ID cards. Verification answers and report notes stay in the application database. [Gemini API reference](https://ai.google.dev/api/generate-content).
 
 ## Vercel deployment
 
@@ -58,4 +62,4 @@ The Dockerfile and Render blueprint remain available for single-instance operati
 - Hosted browse pages show public report descriptions. Staff and owners receive access only to the private information allowed by their case role.
 - The hosted demo uses a synthetic Northbridge campus. Campus identity verification, password reset email delivery, and push notifications remain pending. The shipped notification channel is in-app.
 
-See [AUDIT.md](AUDIT.md) for the requirements mapping and verification record.
+The verification suite contains 24 backend scenarios and one Playwright journey. See [AUDIT.md](AUDIT.md) for the requirements mapping and [GitHub Actions](https://github.com/balamanikantatirunagaram-lgtm/lostiee/actions) for CI runs.

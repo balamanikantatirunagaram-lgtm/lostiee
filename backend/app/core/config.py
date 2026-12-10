@@ -83,9 +83,11 @@ class Settings(BaseSettings):
     threshold_strong: float = 85.0
     threshold_possible: float = 70.0
     threshold_weak: float = 50.0
+    match_window_days: int = Field(default=14, ge=1, le=90)
+    match_distance_meters: int = Field(default=2000, ge=100, le=50_000)
 
     # Upload & rate limits
-    max_upload_bytes: int = 8 * 1024 * 1024  # 8 MB
+    max_upload_bytes: int = Field(default=4_000_000, gt=0)
 
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
 
@@ -97,6 +99,8 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
+    if os.getenv("VERCEL"):
+        s.max_upload_bytes = min(s.max_upload_bytes, 4_000_000)
     s.data_dir.mkdir(parents=True, exist_ok=True)
     if s.upload_dir is None:
         s.upload_dir = s.data_dir / "uploads"

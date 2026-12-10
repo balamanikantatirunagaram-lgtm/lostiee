@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bot, CheckCircle2, ImagePlus, Lock, MapPin } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { ReportAccess } from "@/components/ReportAccess";
+import { PHOTO_ACCEPT, preparePhoto } from "@/lib/photo";
 import { CampusMap } from "@/components/CampusMap";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch, mediaUrl } from "@/lib/api";
@@ -12,7 +14,7 @@ import { ITEM_CATEGORIES, localDateTimeValue } from "@/lib/reports";
 
 export default function ReportFoundPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState("Wallets");
   const [description, setDescription] = useState("");
@@ -26,6 +28,7 @@ export default function ReportFoundPage() {
   const [imageId, setImageId] = useState<string | null>(null);
   const [visionPreview, setVisionPreview] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
+  const [aiAssist, setAiAssist] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState("");
@@ -33,14 +36,17 @@ export default function ReportFoundPage() {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = "";
     setUploading(true);
     setImageId(null);
     setVisionPreview(null);
     setError("");
     try {
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", await preparePhoto(file));
       fd.append("hint_text", itemName.slice(0, 200));
+      fd.append("category", category);
+      fd.append("ai_assist", String(aiAssist && category !== "ID Cards"));
       const res = await apiFetch("/api/images/upload", { method: "POST", body: fd });
       setImageId(res.image_id);
       setVisionPreview(res);
@@ -56,10 +62,6 @@ export default function ReportFoundPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      router.push("/login");
-      return;
-    }
     setSubmitting(true);
     setError("");
     try {
@@ -86,6 +88,8 @@ export default function ReportFoundPage() {
       setSubmitting(false);
     }
   };
+
+  if (loading || !user) return <ReportAccess type="found" loading={loading} />;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -211,6 +215,7 @@ export default function ReportFoundPage() {
                 </label>
                 <input id="found-date"
                   type="datetime-local"
+                  max={localDateTimeValue()}
                   required
                   value={foundAt}
                   onChange={(e) => setFoundAt(e.target.value)}
@@ -261,15 +266,24 @@ export default function ReportFoundPage() {
                 <ImagePlus className="w-4 h-4 text-blue-600" />
                 Found Item Photo
               </label>
+              {category !== "ID Cards" && (
+                <label className="flex items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={aiAssist}
+                    onChange={(event) => setAiAssist(event.target.checked)} />
+                  <span>Use Gemini to describe this photo. Choose this only for photos without personal details.</span>
+                </label>
+              )}
               <input
                 id="report-photo"
                 type="file"
                 disabled={uploading || submitting}
-                accept="image/png,image/jpeg,image/webp"
+                accept={PHOTO_ACCEPT}
+                aria-describedby="report-photo-format"
                 onChange={handleImageUpload}
                 className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-medium"
               />
-              {uploading && <p role="status" className="text-xs text-slate-600">Analyzing photo…</p>}
+              <p id="report-photo-format" className="text-xs text-slate-600">JPEG, PNG, or WebP. Large photos are resized before upload.</p>
+              {uploading && <p role="status" className="text-xs text-slate-600">Preparing and analyzing photo…</p>}
               {visionPreview && (
                 <div className="space-y-2">
                   {visionPreview.url && (
@@ -285,7 +299,7 @@ export default function ReportFoundPage() {
                       Colors: {(visionPreview.visual_attributes?.dominant_colors || []).join(", ")}
                     </div>
                     <div className="text-slate-500">
-                      Storage: {visionPreview.storage_adapter || "local"} • {visionPreview.embedding_model}
+                      Analysis: {visionPreview.visual_attributes?.adapter?.startsWith("gemini") ? "Gemini visual description" : "Local image analysis"}
                     </div>
                   </div>
                 </div>

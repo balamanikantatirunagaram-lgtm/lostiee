@@ -16,6 +16,7 @@ from app.core.security import (
     rate_limit,
 )
 from app.db.database import get_conn, new_uuid, now_iso, using_postgres
+from app.models.schemas import ItemCategory
 from app.services.matching import cosine_similarity
 from app.services.storage import active_storage_adapter, store_image
 from app.services.vision import analyze_image_file
@@ -70,11 +71,13 @@ def _analyze_image(content: bytes, hint_text: str = "", *, cloud: bool = True):
 def upload_image(
     file: UploadFile = File(...),
     hint_text: str = Form(default="", max_length=200),
+    ai_assist: bool = Form(default=False),
+    category: ItemCategory | None = Form(default=None),
     user: Dict[str, Any] = Depends(get_current_user),
 ):
     rate_limit(f"upload:{user['id']}", max_requests=15, window_seconds=60)
     content = _validate_image(file)
-    analysis = _analyze_image(content, hint_text)
+    analysis = _analyze_image(content, hint_text, cloud=ai_assist and category not in (None, "ID Cards"))
     img_id = new_uuid()
     database_storage = active_storage_adapter() == "postgresql"
     if database_storage:

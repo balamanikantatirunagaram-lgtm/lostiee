@@ -1,6 +1,7 @@
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, List, Literal, Optional
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 ItemCategory = Literal[
     "Electronics",
@@ -61,6 +62,15 @@ class ProfileUpdateRequest(RequestModel):
     fcm_token: Optional[str] = Field(default=None, max_length=1024)
 
 
+def reject_future_report_time(value: datetime) -> datetime:
+    if value > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise ValueError("Report time must be in the past")
+    return value
+
+
+ReportTime = Annotated[AwareDatetime, AfterValidator(reject_future_report_time)]
+
+
 class LostReportCreate(RequestModel):
     item_name: str = Field(min_length=2, max_length=200)
     category: ItemCategory
@@ -68,7 +78,7 @@ class LostReportCreate(RequestModel):
     last_known_location: str = Field(min_length=2, max_length=200)
     latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
     longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
-    lost_at: AwareDatetime
+    lost_at: ReportTime
     distinguishing_characteristics: str = Field(default="", max_length=1000)
     private_verification_notes: str = Field(default="", max_length=1000)
     contact_preference: str = Field(default="in_app", max_length=40)
@@ -84,7 +94,7 @@ class FoundReportCreate(RequestModel):
     discovery_location: str = Field(min_length=2, max_length=200)
     latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
     longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
-    found_at: AwareDatetime
+    found_at: ReportTime
     found_condition: str = Field(default="Good", max_length=60)
     custody_location: str = Field(default="Campus Security & Lost Property Desk", max_length=200)
     campus_id: Optional[str] = Field(default=None, max_length=80)

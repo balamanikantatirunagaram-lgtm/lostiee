@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/Badge";
 import { apiFetch, mediaUrl } from "@/lib/api";
 import { ITEM_CATEGORIES } from "@/lib/reports";
+import { PHOTO_ACCEPT, preparePhoto } from "@/lib/photo";
 
 type Report = {
   id: string;
@@ -69,7 +70,7 @@ export function BrowseReports({ type }: { type: "lost" | "found" }) {
     setReverseResults(null);
     try {
       const body = new FormData();
-      body.append("file", file);
+      body.append("file", await preparePhoto(file));
       body.append("target", type);
       const { results } = await apiFetch<{ results: VisualResult[] }>(
         "/api/images/reverse-search", { method: "POST", body },
@@ -89,7 +90,7 @@ export function BrowseReports({ type }: { type: "lost" | "found" }) {
         <label className="relative inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium focus-within:ring-2 focus-within:ring-blue-600">
           <Upload className="h-4 w-4" aria-hidden="true" />
           Search by photo
-          <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp"
+          <input className="sr-only" type="file" accept={PHOTO_ACCEPT}
             onChange={findSimilar} disabled={searchingImage} />
         </label>
       </div>

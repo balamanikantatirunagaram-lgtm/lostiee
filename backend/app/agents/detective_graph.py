@@ -1,13 +1,16 @@
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from heapq import nlargest
 from typing import Any, Dict, List, Literal, Optional, TypedDict
 
+from app.core.config import get_settings
 from app.db.database import get_conn, new_uuid, now_iso, using_postgres
 from app.services.matching import (
     compute_weighted_match,
     description_similarity,
     get_matching_config,
+    haversine_meters,
 )
 from langgraph.graph import END, StateGraph
 
@@ -146,32 +149,42 @@ def intelligent_matching_node(state: InvestigationState) -> InvestigationState:
     qualifying = 0
     top_candidates: List[Dict[str, Any]] = []
     opposite = "found" if trigger == "lost" else "lost"
-    comparison = ">=" if trigger == "lost" else "<="
+    settings = get_settings()
+    event_time = datetime.fromisoformat(report[f"{trigger}_at"].replace("Z", "+00:00")).astimezone(timezone.utc)
+    period = timedelta(days=settings.match_window_days)
+    lower, upper = (event_time, event_time + period) if trigger == "lost" else (event_time - period, event_time)
     opposite_time = f"rep.{opposite}_at"
-    trigger_time = report[f"{trigger}_at"]
     if using_postgres():
-        # Hosted report timestamps are normalized to UTC at intake, so the range can use the index.
-        temporal_scope = f"{opposite_time} {comparison} ?"
+        temporal_scope = f"{opposite_time} BETWEEN ? AND ?"
     else:
-        # Older SQLite rows may have offsets or an unparseable timestamp.
-        temporal_scope = f"(datetime({opposite_time}) IS NULL OR datetime({opposite_time}) {comparison} datetime(?))"
+        # SQLite reports can predate UTC normalization.
+        temporal_scope = f"datetime({opposite_time}) BETWEEN datetime(?) AND datetime(?)"
 
     with get_conn() as conn:
         src_emb = _get_report_embedding(conn, trigger, state["report_id"])
-        rows = conn.execute(
-            f"""SELECT rep.*, ie.embedding AS candidate_embedding
-                FROM {opposite}_reports rep
-                LEFT JOIN item_images ii ON ii.id = (
+        if src_emb is None:
+            embedding_field = "NULL"
+            image_joins = ""
+        else:
+            embedding_field = "ie.embedding"
+            image_joins = f"""LEFT JOIN item_images ii ON ii.id = (
                     SELECT id FROM item_images
                     WHERE {opposite}_report_id = rep.id ORDER BY is_primary DESC, created_at DESC, id LIMIT 1
                 )
-                LEFT JOIN image_embeddings ie ON ie.image_id = ii.id
+                LEFT JOIN image_embeddings ie ON ie.image_id = ii.id"""
+        rows = conn.execute(
+            f"""SELECT rep.*, {embedding_field} AS candidate_embedding
+                FROM {opposite}_reports rep {image_joins}
                 WHERE rep.campus_id = ? AND rep.user_id != ?
                   AND rep.status NOT IN ('Verification Passed', 'Awaiting Handover', 'Recovered', 'Closed')
                   AND {temporal_scope}""",
-            (report["campus_id"], report["user_id"], trigger_time),
+            (report["campus_id"], report["user_id"], lower.isoformat(), upper.isoformat()),
         )
         for row in rows:
+            coordinates = (report["latitude"], report["longitude"], row["latitude"], row["longitude"])
+            if all(value is not None for value in coordinates):
+                if haversine_meters(*coordinates) > settings.match_distance_meters:
+                    continue
             opposite_report = dict(row)
             raw_embedding = opposite_report.pop("candidate_embedding")
             opposite_embedding = json.loads(raw_embedding) if raw_embedding else None
