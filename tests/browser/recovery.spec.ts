@@ -22,6 +22,7 @@ async function signOut(page: Page) {
 }
 
 test("mobile reporting and independent dual handover", async ({ page }) => {
+  page.setDefaultTimeout(12_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("https://tile.openstreetmap.org/**", (route) => route.abort());
   await page.goto("/login");
@@ -50,7 +51,7 @@ test("mobile reporting and independent dual handover", async ({ page }) => {
   await expect(page.getByText(/Investigation Launched/)).toBeVisible();
 
   await page.goto("/matches/match-wallet-1");
-  await page.getByRole("button", { name: "Start Verification" }).click();
+  await page.getByRole("button", { name: "Continue Verification" }).click();
   await page.getByLabel(/interior lining/).fill("Navy blue");
   await page.getByLabel(/coin pocket/).fill("Brass guitar pick");
   await page.getByLabel(/commuter card/).fill("Transit metro card");
